@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/tidwall/gjson"
+	"github.com/MoeForge/moego/ojson"
 )
 
 // ToolUse is one tool_use block from a Claude response.
@@ -50,10 +50,10 @@ func ParseSSE(r io.Reader) (*Turn, error) {
 		if data == "" || data == "[DONE]" {
 			continue
 		}
-		if !gjson.Valid(data) {
+		if !ojson.Valid(data) {
 			return nil, fmt.Errorf("malformed SSE data: %s", truncate(data, 120))
 		}
-		ev := gjson.Parse(data)
+		ev := ojson.Parse(data)
 		switch ev.Get("type").String() {
 		case "message_start":
 			sawStart = true

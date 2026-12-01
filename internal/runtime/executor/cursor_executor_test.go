@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	cursorauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/cursor"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
@@ -15,7 +16,6 @@ import (
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
 )
 
 func cursorTestAuth() *cliproxyauth.Auth {
@@ -82,7 +82,7 @@ func drainCursorStream(t *testing.T, res *cliproxyexecutor.StreamResult) (string
 // built-in thinking applier (the model suffix turns thinking on) and reach the
 // Cursor client unchanged.
 func TestCursorExecutorPayloadRulesApplyLast(t *testing.T) {
-	body := `{"model":"cursor/composer-2.5","max_tokens":1024,"system":"original system","messages":[{"role":"user","content":"hi"}]}`
+	body := `{"model":"cursor/composer-2.5","max_tokens":32000,"system":"original system","messages":[{"role":"user","content":"hi"}]}`
 	run := func(cfg *config.Config) helps.CursorStreamRequest {
 		f := &cursorFakeStream{events: cursorTextEvents("ok")}
 		e := newCursorTestExecutor(cfg, f)
@@ -101,7 +101,7 @@ func TestCursorExecutorPayloadRulesApplyLast(t *testing.T) {
 
 	// Control: without rules the suffix enables thinking.
 	plain := run(&config.Config{})
-	if typ := gjson.GetBytes(plain.Body, "thinking.type").String(); typ != "enabled" && typ != "adaptive" {
+	if typ := ojson.GetBytes(plain.Body, "thinking.type").String(); typ != "enabled" && typ != "adaptive" {
 		t.Fatalf("control: thinking.type = %q, want enabled/adaptive (body %s)", typ, plain.Body)
 	}
 	if plain.Model != "composer-2.5" {
@@ -113,10 +113,10 @@ func TestCursorExecutorPayloadRulesApplyLast(t *testing.T) {
 		Params: map[string]any{"system": "RULE-SYSTEM", "thinking": map[string]any{"type": "disabled"}},
 	}}}}
 	got := run(cfg)
-	if s := gjson.GetBytes(got.Body, "system").String(); s != "RULE-SYSTEM" {
+	if s := ojson.GetBytes(got.Body, "system").String(); s != "RULE-SYSTEM" {
 		t.Fatalf("system = %q, want the payload rule's value (body %s)", s, got.Body)
 	}
-	if typ := gjson.GetBytes(got.Body, "thinking.type").String(); typ != "disabled" {
+	if typ := ojson.GetBytes(got.Body, "thinking.type").String(); typ != "disabled" {
 		t.Fatalf("thinking.type = %q, want disabled from the payload rule (body %s)", typ, got.Body)
 	}
 }
@@ -220,7 +220,7 @@ func TestCursorExecutorExecuteCollectsMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	msg := gjson.ParseBytes(resp.Payload)
+	msg := ojson.ParseBytes(resp.Payload)
 	if msg.Get("stop_reason").String() != "tool_use" || msg.Get("content.0.text").String() != "Let me look." ||
 		msg.Get("content.1.input.file_path").String() != "README.md" || msg.Get("usage.output_tokens").Int() != 7 {
 		t.Fatalf("collected message = %s", resp.Payload)
@@ -259,7 +259,7 @@ func TestCursorExecutorCountTokensEstimates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CountTokens: %v", err)
 	}
-	if got := gjson.GetBytes(resp.Payload, "input_tokens").Int(); got != 100 {
+	if got := ojson.GetBytes(resp.Payload, "input_tokens").Int(); got != 100 {
 		t.Fatalf("input_tokens = %d, want 100", got)
 	}
 }

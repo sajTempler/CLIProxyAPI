@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
 )
 
 // A Claude Code session that switches from a cursor/* model back to a Claude
@@ -50,14 +50,14 @@ func TestClaudeExecutorDropsCursorThinkingInMixedSession(t *testing.T) {
 		if strings.Contains(string(seen), "cursor thought") {
 			t.Fatalf("%s: Cursor thinking reached Anthropic: %s", model, seen)
 		}
-		msgs := gjson.GetBytes(seen, "messages").Array()
+		msgs := ojson.GetBytes(seen, "messages").Array()
 		if len(msgs) != 5 {
 			t.Fatalf("%s: messages = %d, want 5: %s", model, len(msgs), seen)
 		}
 		if msgs[1].Get("content.0.type").String() != "tool_use" || msgs[3].Get("content.0.text").String() != "There is a.go." {
 			t.Fatalf("%s: text and tool calls must stay: %s", model, seen)
 		}
-		if gjson.GetBytes(seen, `messages.#.content.#(type=="thinking")#`).Raw != "[[],[],[],[],[]]" {
+		if ojson.GetBytes(seen, `messages.#.content.#(type=="thinking")#`).Raw != "[[],[],[],[],[]]" {
 			t.Fatalf("%s: thinking blocks left: %s", model, seen)
 		}
 	}

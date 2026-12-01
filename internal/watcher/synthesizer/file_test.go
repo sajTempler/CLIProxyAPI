@@ -2,8 +2,6 @@ package synthesizer
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/base64"
+	"github.com/MoeForge/moego/json"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -917,6 +917,42 @@ func TestFileSynthesizer_Synthesize_OAuthModelAliases(t *testing.T) {
 	}
 }
 
+func TestSynthesizeAuthFileKeepsPluginModelAliasesWithoutFileRules(t *testing.T) {
+	authDir := t.TempDir()
+	const pluginAliasJSON = `[{"name":"plugin-upstream","alias":"plugin-public"}]`
+	ctx := &SynthesisContext{
+		Config:  &config.Config{},
+		AuthDir: authDir,
+		Now:     time.Date(2026, time.October, 10, 12, 0, 0, 0, time.UTC),
+		PluginAuthParser: multiAuthParserFunc(func(context.Context, pluginapi.AuthParseRequest) ([]*coreauth.Auth, bool, error) {
+			return []*coreauth.Auth{{ID: "plugin.json", Provider: "acme", Attributes: map[string]string{
+				"model_aliases": pluginAliasJSON,
+			}}}, true, nil
+		}),
+	}
+	path := filepath.Join(authDir, "plugin.json")
+
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{raw: `{"type":"acme"}`, want: pluginAliasJSON},
+		{raw: `{"type":"acme","model_aliases":[]}`, want: pluginAliasJSON},
+		{raw: `{"type":"acme","model_aliases":[{"name":"file-upstream","alias":"file-public","fork":true}]}`, want: `[{"name":"file-upstream","alias":"file-public","fork":true}]`},
+	} {
+		auths := mustSynthesizeAuthFile(t, ctx, path, tc.raw)
+		if len(auths) != 1 {
+			t.Fatalf("%s: len(auths) = %d, want 1", tc.raw, len(auths))
+		}
+		if got := auths[0].Attributes["model_aliases"]; got != tc.want {
+			t.Fatalf("%s: model_aliases = %q, want %q", tc.raw, got, tc.want)
+		}
+		if gotDefault := auths[0].Attributes["plugin_model_aliases"]; gotDefault != pluginAliasJSON {
+			t.Fatalf("%s: plugin_model_aliases = %q, want %q", tc.raw, gotDefault, pluginAliasJSON)
+		}
+	}
+}
+
 func TestFileSynthesizer_Synthesize_IgnoresGeminiOAuthFile(t *testing.T) {
 	tempDir := t.TempDir()
 
@@ -1205,6 +1241,42 @@ func TestFileSynthesizerRecordsIncompleteFiles(t *testing.T) {
 		}
 		if _, ok := ctx.IncompleteFiles[unreadablePath]; !ok {
 			t.Fatal("unreadable auth file must be recorded in IncompleteFiles")
+		}
+	})
+
+	t.Run("unreadable_directory", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("requires Unix file permissions and a non-root user")
+		}
+		dir := t.TempDir()
+		t.Cleanup(func() {
+			if errChmod := os.Chmod(dir, 0o700); errChmod != nil {
+				t.Error(errChmod)
+			}
+		})
+		if errChmod := os.Chmod(dir, 0); errChmod != nil {
+			t.Fatal(errChmod)
+		}
+		if _, errReadDir := os.ReadDir(dir); !errors.Is(errReadDir, fs.ErrPermission) {
+			t.Fatalf("ReadDir() error = %v, want fs.ErrPermission", errReadDir)
+		}
+		ctx := &SynthesisContext{Config: &config.Config{}, AuthDir: dir}
+		if _, errSynthesize := NewFileSynthesizer().Synthesize(ctx); errSynthesize != nil {
+			t.Fatal(errSynthesize)
+		}
+		if _, ok := ctx.IncompleteFiles[dir]; !ok {
+			t.Fatal("unreadable auth directory must be recorded in IncompleteFiles")
+		}
+	})
+
+	t.Run("missing_directory", func(t *testing.T) {
+		missingDir := filepath.Join(t.TempDir(), "missing")
+		ctx := &SynthesisContext{Config: &config.Config{}, AuthDir: missingDir}
+		if _, errSynthesize := NewFileSynthesizer().Synthesize(ctx); errSynthesize != nil {
+			t.Fatal(errSynthesize)
+		}
+		if len(ctx.IncompleteFiles) != 0 {
+			t.Fatalf("missing auth directory must not be recorded in IncompleteFiles, got %#v", ctx.IncompleteFiles)
 		}
 	})
 }

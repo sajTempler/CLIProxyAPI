@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps/cursorpb"
-	"github.com/tidwall/gjson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -85,10 +85,10 @@ type cursorClaudeBlock struct {
 
 // parseCursorClaudeRequest reads a Claude Messages request body.
 func parseCursorClaudeRequest(body []byte) (*cursorClaudeRequest, error) {
-	if !gjson.ValidBytes(body) {
+	if !ojson.ValidBytes(body) {
 		return nil, &CursorRequestError{Msg: "cursor: request body is not valid JSON"}
 	}
-	root := gjson.ParseBytes(body)
+	root := ojson.ParseBytes(body)
 	req := &cursorClaudeRequest{System: cursorFlattenText(root.Get("system"))}
 	switch root.Get("thinking.type").String() {
 	case "enabled", "adaptive":
@@ -117,8 +117,8 @@ func parseCursorClaudeRequest(body []byte) (*cursorClaudeRequest, error) {
 			}
 			continue
 		}
-		var blocks []gjson.Result
-		if content.Type == gjson.String {
+		var blocks []ojson.Result
+		if content.Type == ojson.String {
 			msg.Blocks = append(msg.Blocks, cursorClaudeBlock{Type: "text", Text: content.String()})
 		} else {
 			blocks = content.Array()
@@ -182,7 +182,7 @@ func (r *cursorClaudeRequest) appendUserBlocks(blocks ...cursorClaudeBlock) {
 
 // cursorParseImage decodes a Claude image block. Only base64 sources map to
 // Cursor (inline image data); anything else is a request error (HTTP 400).
-func cursorParseImage(b gjson.Result) (cursorImage, error) {
+func cursorParseImage(b ojson.Result) (cursorImage, error) {
 	src := b.Get("source")
 	if typ := src.Get("type").String(); typ != "base64" {
 		return cursorImage{}, &CursorRequestError{Msg: fmt.Sprintf("cursor: image source type %q is not supported; send images as base64", typ)}
@@ -200,7 +200,7 @@ func cursorParseImage(b gjson.Result) (cursorImage, error) {
 
 // cursorToolResultContent splits tool_result content into text and images
 // (Claude Code's Read returns images this way).
-func cursorToolResultContent(v gjson.Result) (string, []cursorImage, error) {
+func cursorToolResultContent(v ojson.Result) (string, []cursorImage, error) {
 	if !v.IsArray() {
 		return cursorFlattenText(v), nil, nil
 	}
@@ -247,11 +247,11 @@ func (r *cursorClaudeRequest) lastUserImageBlocks() []cursorImage {
 
 // cursorFlattenText turns a string or an array of content blocks into text.
 // Non-text blocks become short placeholders (system text carries no images).
-func cursorFlattenText(v gjson.Result) string {
+func cursorFlattenText(v ojson.Result) string {
 	if !v.Exists() {
 		return ""
 	}
-	if v.Type == gjson.String {
+	if v.Type == ojson.String {
 		return v.String()
 	}
 	var parts []string

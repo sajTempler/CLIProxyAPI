@@ -3,7 +3,7 @@ package helps
 import (
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
+	"github.com/MoeForge/moego/ojson"
 )
 
 // CursorMessageCollector folds the Claude stream events of one response into
@@ -17,7 +17,7 @@ type CursorMessageCollector struct {
 
 // Add records one event.
 func (c *CursorMessageCollector) Add(ev CursorClaudeEvent) {
-	data := gjson.ParseBytes(ev.Data)
+	data := ojson.ParseBytes(ev.Data)
 	switch ev.Type {
 	case "message_start":
 		c.seen = true

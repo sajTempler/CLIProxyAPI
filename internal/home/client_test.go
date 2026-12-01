@@ -9,7 +9,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
@@ -61,6 +61,34 @@ func TestAuthDispatchRequestDefaultsCountToOne(t *testing.T) {
 	}
 	if req.CredentialPolicy != "" {
 		t.Fatalf("credential policy = %q, want empty", req.CredentialPolicy)
+	}
+}
+
+func TestAuthDispatchRequestAdvertisesExecutorPlugins(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		plugins map[string][]string
+		want    string
+	}{
+		{name: "absent"},
+		{name: "supported-with-no-plugins", plugins: map[string][]string{}, want: `{}`},
+		{name: "ready", plugins: map[string][]string{"demo": {"antigravity"}}, want: `{"demo":["antigravity"]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newAuthDispatchRequest("model", "", "", nil, 1, "", nil, "")
+			req.ExecutorPlugins = tt.plugins
+			raw, errMarshal := json.Marshal(req)
+			if errMarshal != nil {
+				t.Fatal(errMarshal)
+			}
+			var payload map[string]json.RawMessage
+			if errUnmarshal := json.Unmarshal(raw, &payload); errUnmarshal != nil {
+				t.Fatal(errUnmarshal)
+			}
+			if got := string(payload["executor_plugins"]); got != tt.want {
+				t.Errorf("executor_plugins = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -226,6 +254,47 @@ func TestAuthDispatchRequestIncludesNodeKind(t *testing.T) {
 	}
 	if got := payload["node_kind"]; got != "compaction" {
 		t.Fatalf("payload node_kind = %#v, want compaction", got)
+	}
+}
+
+func TestAuthDispatchRequestIncludesSessionAliases(t *testing.T) {
+	ctx := WithSessionAliases(context.Background(), []string{" session:casc-C ", "session:sess-S", "session:casc-C", "agy:casc-C", ""})
+	if got := SessionAliasesFromContext(ctx); !reflect.DeepEqual(got, []string{" session:casc-C ", "session:sess-S", "session:casc-C", "agy:casc-C", ""}) {
+		t.Fatalf("SessionAliasesFromContext() = %#v", got)
+	}
+
+	req := newAuthDispatchRequest("gemini-pro-orchestrator", "session:sess-S", "", nil, 1, "", nil, "")
+	req.SessionAliases = normalizeDispatchSessionAliases(SessionAliasesFromContext(ctx), req.SessionID, req.ParentSessionID)
+	wantAliases := []string{"session:casc-C", "agy:casc-C"}
+	if !reflect.DeepEqual(req.SessionAliases, wantAliases) {
+		t.Fatalf("SessionAliases = %#v, want %#v", req.SessionAliases, wantAliases)
+	}
+
+	raw, errMarshal := json.Marshal(&req)
+	if errMarshal != nil {
+		t.Fatalf("marshal auth dispatch request: %v", errMarshal)
+	}
+	var payload map[string]any
+	if errUnmarshal := json.Unmarshal(raw, &payload); errUnmarshal != nil {
+		t.Fatalf("unmarshal auth dispatch request: %v", errUnmarshal)
+	}
+	gotRaw, ok := payload["session_aliases"].([]any)
+	if !ok || len(gotRaw) != 2 || gotRaw[0] != "session:casc-C" || gotRaw[1] != "agy:casc-C" {
+		t.Fatalf("payload session_aliases = %#v, want %#v", payload["session_aliases"], wantAliases)
+	}
+
+	// Backward compatibility: requests without aliases must omit session_aliases.
+	plainReq := newAuthDispatchRequest("gemini-pro-orchestrator", "session:sess-S", "", nil, 1, "", nil, "")
+	plainRaw, errPlain := json.Marshal(&plainReq)
+	if errPlain != nil {
+		t.Fatalf("marshal plain auth dispatch request: %v", errPlain)
+	}
+	var plainPayload map[string]any
+	if errUnmarshal := json.Unmarshal(plainRaw, &plainPayload); errUnmarshal != nil {
+		t.Fatalf("unmarshal plain auth dispatch request: %v", errUnmarshal)
+	}
+	if _, exists := plainPayload["session_aliases"]; exists {
+		t.Fatalf("plain payload unexpectedly included session_aliases: %#v", plainPayload["session_aliases"])
 	}
 }
 
@@ -2441,4 +2510,45 @@ func findRedisCommand(commands [][]string, commandName string) []string {
 		}
 	}
 	return nil
+}
+
+func TestReadRESPBulkBoundsAndOverflowProtection(t *testing.T) {
+	for _, tc := range []struct {
+		wire        string
+		wantErr     string
+		overflows32 bool
+	}{
+		{wire: "$9223372036854775806\r\n", wantErr: "too large", overflows32: true},
+		{wire: "$9223372036854775807\r\n", wantErr: "too large", overflows32: true},
+		{wire: "$2147483647\r\n", wantErr: "too large"},
+		{wire: "$2147483648\r\n", wantErr: "too large", overflows32: true},
+		{wire: "$" + strconv.Itoa(maxHomeCertificateRESPBulkLen+1) + "\r\n", wantErr: "too large"},
+		{wire: "$-1\r\n", wantErr: "returned nil"},
+		{wire: "$-2\r\n", wantErr: "invalid bulk length"},
+		{wire: "$2\r\nokXX", wantErr: "invalid terminator"},
+		{wire: "$" + strings.Repeat("9", maxHomeCertificateRESPLineLen+4096), wantErr: "line is too long"},
+	} {
+		_, errRead := readRESPBulk(bufio.NewReader(strings.NewReader(tc.wire)))
+		if errRead == nil {
+			t.Fatalf("readRESPBulk(%q) succeeded, want error %q", tc.wire[:min(len(tc.wire), 32)], tc.wantErr)
+		}
+		if errors.Is(errRead, io.EOF) || errors.Is(errRead, io.ErrUnexpectedEOF) {
+			t.Fatalf("readRESPBulk(%q) returned EOF %v, want %q", tc.wire[:min(len(tc.wire), 32)], errRead, tc.wantErr)
+		}
+		wantErr := tc.wantErr
+		if strconv.IntSize == 32 && tc.overflows32 {
+			wantErr = "value out of range"
+		}
+		if !strings.Contains(errRead.Error(), wantErr) {
+			t.Fatalf("readRESPBulk(%q) error = %v, want %q", tc.wire[:min(len(tc.wire), 32)], errRead, wantErr)
+		}
+	}
+
+	got, errValid := readRESPBulk(bufio.NewReader(strings.NewReader("$2\r\nok\r\n")))
+	if errValid != nil {
+		t.Fatalf("readRESPBulk(valid) error = %v", errValid)
+	}
+	if string(got) != "ok" {
+		t.Fatalf("readRESPBulk(valid) = %q, want %q", string(got), "ok")
+	}
 }

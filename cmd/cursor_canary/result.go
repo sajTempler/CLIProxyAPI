@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tidwall/gjson"
+	"github.com/MoeForge/moego/ojson"
 )
 
 // Exit codes. The launchd runner (scripts/cursor/maintenance.sh) depends on them.
@@ -58,7 +58,7 @@ func classifyModels(status int, body []byte, want string) (string, Result) {
 		return "", fail(ExitInconclusive, "/v1/models returned HTTP %d", status)
 	}
 	var cursorModels []string
-	for _, m := range gjson.GetBytes(body, "data").Array() {
+	for _, m := range ojson.GetBytes(body, "data").Array() {
 		id := decodeCloakedModelID(m.Get("id").String())
 		if strings.HasPrefix(id, cursorModelPrefix) || m.Get("owned_by").String() == "cursor" {
 			cursorModels = append(cursorModels, id)
@@ -103,9 +103,9 @@ func decodeCloakedModelID(id string) string {
 
 // classifyHTTPError maps a non-2xx /v1/messages response to a verdict.
 func classifyHTTPError(status int, body []byte) Result {
-	msg := gjson.GetBytes(body, "error.message").String()
+	msg := ojson.GetBytes(body, "error.message").String()
 	if msg == "" {
-		msg = gjson.GetBytes(body, "error").String()
+		msg = ojson.GetBytes(body, "error").String()
 	}
 	if msg == "" {
 		msg = truncate(string(body), 200)
