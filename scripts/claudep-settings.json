@@ -1,0 +1,19 @@
+{
+  "modelPicker": {
+    "replaceBuiltInOptions": true,
+    "options": [
+      { "model": "claude-opus-5-5", "label": "Opus 5.5", "description": "For complex work and everyday tasks" },
+      { "model": "claude-fable-5-1", "label": "Fable 5.1", "description": "For your toughest challenges" },
+      { "model": "claude-sonnet-5-5", "label": "Sonnet 5.5", "description": "Most efficient for simpler tasks" },
+      { "model": "claude-haiku-5-5", "label": "Haiku 5.5", "description": "Fastest for quick answers" },
+      { "model": "claude-haiku-4-5-20251001", "label": "Haiku 4.5", "description": "Fastest for quick answers" },
+      { "model": "claude-sonnet-5", "label": "Sonnet 5", "description": "Efficient for routine tasks" },
+      { "model": "claude-opus-5", "label": "Opus 5", "description": "Best for everyday, complex tasks" },
+      { "model": "claude-fable-5", "label": "Fable 5", "description": "Most capable for your hardest and longest-running tasks" },
+      { "model": "claude-opus-4-8", "label": "Opus 4.8", "description": "Best for everyday, complex tasks" },
+      { "model": "claude-opus-4-7", "label": "Opus 4.7", "description": "Best for everyday, complex tasks" },
+      { "model": "claude-opus-4-6", "label": "Opus 4.6", "description": "Best for everyday, complex tasks" },
+      { "model": "claude-sonnet-4-6", "label": "Sonnet 4.6", "description": "Efficient for routine tasks" }
+    ]
+  }
+}
